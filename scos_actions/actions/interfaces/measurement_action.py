@@ -29,7 +29,7 @@ class MeasurementAction(Action):
         self._sensor = sensor
         self.get_sigmf_builder(schedule_entry)
         self.test_required_components()
-        self.override_parameters(parameters, schedule_entry['parameters'])
+        self.override_parameters(self.parameters, schedule_entry['parameters'])
         self.configure(self.parameters)
         measurement_result = self.execute(schedule_entry, task_id)
         self.create_metadata(measurement_result)  # Fill metadata
@@ -42,6 +42,8 @@ class MeasurementAction(Action):
                 if key in parameters:
                     logger.debug(f"Overriding {key}: with {value}")
                     parameters[key] = parameter_overrides[key]
+                else:
+                    logger.debug(f"Ignoring user supplied parameter {key}.")
         else:
             logger.debug(f"No paramerters to override")
 
