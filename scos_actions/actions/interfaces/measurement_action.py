@@ -29,11 +29,22 @@ class MeasurementAction(Action):
         self._sensor = sensor
         self.get_sigmf_builder(schedule_entry)
         self.test_required_components()
+        self.override_parameters(parameters, schedule_entry['parameters'])
         self.configure(self.parameters)
         measurement_result = self.execute(schedule_entry, task_id)
         self.create_metadata(measurement_result)  # Fill metadata
         data = self.transform_data(measurement_result)
         self.send_signals(task_id, self.sigmf_builder.metadata, data)
+
+    def override_parameters(self, parameters: dict, parameter_overrides: dict):
+        if parameter_overrides:
+            for key, value in parameter_overrides.items():
+                if key in parameters:
+                    logger.debug(f"Overriding {key}: with {value}")
+                    parameters[key] = parameter_overrides[key]
+        else:
+            logger.debug(f"No paramerters to override")
+
 
     def create_capture_segment(
         self,
