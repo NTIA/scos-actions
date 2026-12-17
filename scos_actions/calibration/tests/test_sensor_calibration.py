@@ -130,6 +130,11 @@ class TestSensorCalibrationFile:
         """On post-init, all calibration_data key names should be converted to strings."""
         recursive_check_keys(self.sample_cal.calibration_data)
 
+    def test_optional_calibration_fields_default_to_empty_lists(self):
+        """Older calibration files can omit optional calibration fields."""
+        assert self.sample_cal.calibration_frequency_divisions == []
+        assert self.sample_cal.clock_rate_lookup_by_sample_rate == []
+
     def test_sensor_calibration_dataclass_fields(self):
         """Check that the dataclass fields are as expected."""
         fields = {
@@ -170,8 +175,36 @@ class TestSensorCalibrationFile:
             last_calibration_datetime=calibration_datetime,
             sensor_uid="TESTING",
         )
-        cal_data = cal.get_calibration_dict({"sample_rate": 100.0, "frequency": 200.0})
+        cal_data = cal.get_calibration_dict(
+            {"sample_rate": 100.0, "frequency": 200.0}, False
+        )
         assert cal_data["NF"] == "NF at 100, 200"
+
+    @pytest.mark.parametrize("setting_name", ["gain", "attenuation"])
+    def test_get_calibration_dict_interpolation_setting(self, setting_name, monkeypatch):
+        cal = SensorCalibration(
+            calibration_parameters=["sample_rate", "frequency"],
+            calibration_data={100.0: {200.0: {"gain": 1.0}}},
+            calibration_reference="testing",
+            file_path=Path(""),
+            last_calibration_datetime=get_datetime_str_now(),
+            sensor_uid="TESTING",
+        )
+        interpolation_args = []
+        monkeypatch.setattr(
+            cal,
+            "get_interpolated_calibration_dict",
+            lambda *args: interpolation_args.append(args),
+        )
+
+        params = {
+            "sample_rate": 100.0,
+            "frequency": 200.0,
+            setting_name: 10.0,
+        }
+        cal.get_calibration_dict(params, True)
+
+        assert interpolation_args == [(params,)]
 
     def test_get_calibration_dict_within_range(self):
         calibration_datetime = get_datetime_str_now()
@@ -192,7 +225,7 @@ class TestSensorCalibrationFile:
         lookup_fail_value = 250.0
         with pytest.raises(CalibrationException) as e_info:
             _ = cal.get_calibration_dict(
-                {"sample_rate": 100.0, "frequency": lookup_fail_value}
+                {"sample_rate": 100.0, "frequency": lookup_fail_value}, False
             )
         assert e_info.value.args[0] == (
             f"Could not locate calibration data at {lookup_fail_value}"
@@ -217,7 +250,7 @@ class TestSensorCalibrationFile:
         )
         action_params = {"sample_rate": 100.0, "frequency": 200.0}
         update_time = get_datetime_str_now()
-        cal.update(action_params, update_time, 30.0, 5.0, 21)
+        cal.update(action_params, update_time, 30.0, 5.0, 21, False)
         cal_from_file = SensorCalibration.from_json(test_cal_path)
         test_cal_path.unlink()
         file_utc_time = parse_datetime_iso_format_str(cal.last_calibration_datetime)
@@ -231,6 +264,53 @@ class TestSensorCalibrationFile:
         assert cal.calibration_data["100.0"]["200.0"]["noise_figure"] == 5.0
         assert cal_from_file.calibration_data["100.0"]["200.0"]["gain"] == 30.0
         assert cal_from_file.calibration_data["100.0"]["200.0"]["noise_figure"] == 5.0
+
+    def test_update_seeds_new_entry_from_interpolation(self, tmp_path):
+        calibration_data = {
+            100.0: {
+                200.0: {
+                    10.0: {
+                        "gain": 1.0,
+                        "noise_figure": 0.0,
+                        "compression_point": -10.0,
+                    },
+                    20.0: {
+                        "gain": 11.0,
+                        "noise_figure": 10.0,
+                        "compression_point": 0.0,
+                    },
+                },
+                300.0: {
+                    10.0: {
+                        "gain": 11.0,
+                        "noise_figure": 10.0,
+                        "compression_point": 0.0,
+                    },
+                    20.0: {
+                        "gain": 21.0,
+                        "noise_figure": 20.0,
+                        "compression_point": 10.0,
+                    },
+                },
+            }
+        }
+        cal = SensorCalibration(
+            calibration_parameters=["sample_rate", "frequency", "gain"],
+            calibration_data=calibration_data,
+            calibration_reference="testing",
+            file_path=tmp_path / "interpolated_calibration.json",
+            last_calibration_datetime=get_datetime_str_now(),
+            sensor_uid="TESTING",
+        )
+        params = {"sample_rate": 100.0, "frequency": 250.0, "gain": 15.0}
+
+        cal.update(params, get_datetime_str_now(), 30.0, 5.0, 21.0, True)
+
+        updated_entry = cal.calibration_data["100.0"]["250.0"]["15.0"]
+        assert updated_entry["gain"] == 30.0
+        assert updated_entry["noise_figure"] == 5.0
+        assert updated_entry["compression_point"] == 0.0
+        assert updated_entry["temperature"] == 21.0
 
     def test_has_expired_cal_data_not_expired(self):
         cal_date = "2024-03-14T15:48:38.039Z"

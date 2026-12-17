@@ -60,6 +60,8 @@ class TestBaseCalibration:
             "calibration_reference": str,
             "calibration_data": dict,
             "file_path": Path,
+            "calibration_frequency_divisions": list[dict],
+            "clock_rate_lookup_by_sample_rate": list[dict],
         }, "Calibration class fields have changed"
 
     def test_field_validator(self):
@@ -81,7 +83,115 @@ class TestBaseCalibration:
             for g in self.gains:
                 assert json.loads(
                     json.dumps(self.cal_data[f][g])
-                ) == self.sample_cal.get_calibration_dict({"frequency": f, "gain": g})
+                ) == self.sample_cal.get_calibration_dict(
+                    {"frequency": f, "gain": g}, False
+                )
+
+    def test_reshaped_calibration_reorders_parameter_axes(self):
+        calibration_data = {
+            "200.0": {
+                "100.0": {"10.0": {"gain": 1.0}},
+                "200.0": {"10.0": {"gain": 2.0}},
+            }
+        }
+
+        reshaped = self.sample_cal.reshaped_calibration(
+            calibration_data,
+            ["frequency", "sample_rate", "gain"],
+            ["sample_rate", "frequency", "gain"],
+            {},
+        )
+
+        assert reshaped == {
+            100.0: {200.0: {10.0: {"gain": 1.0}}},
+            200.0: {200.0: {10.0: {"gain": 2.0}}},
+        }
+
+    def test_reshaped_calibration_requires_same_parameter_axes(self):
+        with pytest.raises(ValueError, match="uniquely partitioned"):
+            self.sample_cal.reshaped_calibration(
+                self.cal_data,
+                ["frequency", "gain"],
+                ["sample_rate", "frequency", "gain"],
+                {},
+            )
+
+    def test_reshaped_calibration_selects_fixed_parameter_value(self):
+        calibration_data = {
+            "antenna1": {"200.0": {"100.0": {"10.0": {"gain": 1.0}}}},
+            "antenna2": {"200.0": {"100.0": {"10.0": {"gain": 2.0}}}},
+        }
+
+        reshaped = self.sample_cal.reshaped_calibration(
+            calibration_data,
+            ["rf_path", "frequency", "sample_rate", "gain"],
+            ["sample_rate", "frequency", "gain"],
+            {"rf_path": "antenna2"},
+        )
+
+        assert reshaped == {100.0: {200.0: {10.0: {"gain": 2.0}}}}
+
+    def test_interpolation_uses_reshaped_parameter_axes(self):
+        calibration_data = {
+            "200.0": {
+                "100.0": {
+                    "10.0": {"noise_figure": 0.0, "gain": 0.0},
+                    "20.0": {"noise_figure": 10.0, "gain": 10.0},
+                }
+            },
+            "300.0": {
+                "100.0": {
+                    "10.0": {"noise_figure": 10.0, "gain": 10.0},
+                    "20.0": {"noise_figure": 20.0, "gain": 20.0},
+                }
+            }
+        }
+        calibration = Calibration(
+            calibration_parameters=["frequency", "sample_rate", "gain"],
+            calibration_data=calibration_data,
+            calibration_reference="testing",
+            file_path=self.dummy_file_path,
+        )
+
+        interpolated = calibration.get_interpolated_calibration_dict(
+            {"sample_rate": 100.0, "frequency": 250.0, "gain": 15.0}
+        )
+
+        assert interpolated == {"noise_figure": 10.0, "gain": 10.0}
+
+    def test_get_calibration_dict_uses_interpolation_flag(self):
+        calibration = Calibration(
+            calibration_parameters=["sample_rate", "frequency", "gain"],
+            calibration_data={
+                100.0: {
+                    200.0: {
+                        10.0: {"gain": 1.0, "noise_figure": 0.0},
+                        20.0: {"gain": 11.0, "noise_figure": 10.0},
+                    },
+                    300.0: {
+                        10.0: {"gain": 11.0, "noise_figure": 10.0},
+                        20.0: {"gain": 21.0, "noise_figure": 20.0},
+                    },
+                }
+            },
+            calibration_reference="testing",
+            file_path=self.dummy_file_path,
+        )
+        exact_params = {"sample_rate": 100.0, "frequency": 200.0, "gain": 10.0}
+        interpolated_params = {
+            "sample_rate": 100.0,
+            "frequency": 250.0,
+            "gain": 15.0,
+        }
+
+        assert calibration.get_calibration_dict(exact_params, False) == {
+            "gain": 1.0,
+            "noise_figure": 0.0,
+        }
+        assert calibration.get_calibration_dict(interpolated_params, True) == {
+            "gain": 11.0,
+            "noise_figure": 10.0,
+        }
 
     def test_to_and_from_json(self, tmp_path: Path):
         """Test the ``from_json`` factory method."""
