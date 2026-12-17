@@ -230,7 +230,7 @@ class Sensor:
         recomputed = False
         if self.differential_calibration is not None:
             self._differential_calibration_data.update(
-                self.differential_calibration.get_calibration_dict(params)
+                self.differential_calibration.get_calibration_dict(params, self.capabilities.get("allowable_calibration_interpolation", False))
             )
             recomputed = True
         else:
@@ -238,7 +238,7 @@ class Sensor:
 
         if self.sensor_calibration is not None:
             self._sensor_calibration_data.update(
-                self.sensor_calibration.get_calibration_dict(params)
+                self.sensor_calibration.get_calibration_dict(params, self.capabilities.get("allowable_calibration_interpolation", False))
             )
             recomputed = True
         else:

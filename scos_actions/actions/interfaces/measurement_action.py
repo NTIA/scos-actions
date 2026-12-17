@@ -29,7 +29,7 @@ class MeasurementAction(Action):
         self._sensor = sensor
         self.get_sigmf_builder(schedule_entry)
         self.test_required_components()
-        self.override_parameters(self.parameters, schedule_entry['parameters'])
+        self.override_parameters(self.parameters, schedule_entry.get("parameters", {}))
         self.configure(self.parameters)
         measurement_result = self.execute(schedule_entry, task_id)
         self.create_metadata(measurement_result)  # Fill metadata

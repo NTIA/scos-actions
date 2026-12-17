@@ -6,7 +6,10 @@ from typing import Dict, List, Union
 from environs import Env
 
 from scos_actions.calibration.interfaces.calibration import Calibration
-from scos_actions.calibration.utils import CalibrationEntryMissingException
+from scos_actions.calibration.utils import (
+    CalibrationEntryMissingException,
+    filter_by_parameter,
+)
 from scos_actions.utils import get_datetime_str_now, parse_datetime_iso_format_str
 
 logger = logging.getLogger(__name__)
@@ -34,6 +37,7 @@ class SensorCalibration(Calibration):
         gain_dB: float,
         noise_figure_dB: float,
         temp_degC: float,
+        allowable_calibration_interpolation: bool,
     ) -> None:
         """
         Update the calibration data by overwriting or adding an entry.
@@ -50,27 +54,38 @@ class SensorCalibration(Calibration):
         :param gain_dB: Gain value from calibration, in dB.
         :param noise_figure_dB: Noise figure value for calibration, in dB.
         :param temp_degC: Temperature at calibration time, in degrees Celsius.
+        :param allowable_calibration_interpolation: Whether to use interpolated
+            calibration values when creating an entry for these parameters.
         """
         logger.debug(f"Updating calibration file for params {params}")
         try:
-            # Get existing calibration data entry which will be updated
-            data_entry = self.get_calibration_dict(params)
+            lookup_data = self.get_calibration_dict(
+                params, allowable_calibration_interpolation
+            )
         except CalibrationEntryMissingException:
-            # Existing entry does not exist for these parameters. Make one.
-            data_entry = self.calibration_data
-            for p_name in self.calibration_parameters:
-                p_val = str(params[p_name]).lower()
-                try:
-                    data_entry = data_entry[p_val]
-                except KeyError:
-                    logger.debug(
-                        f"Creating calibration data field for {p_name}={p_val}"
-                    )
-                    data_entry[p_val] = {}
-                    data_entry = data_entry[p_val]
-        except Exception as e:
+            if not allowable_calibration_interpolation:
+                lookup_data = {}
+            else:
+                logger.exception("Failed to retrieve calibration data for update.")
+                raise
+        except Exception:
             logger.exception("Failed to update calibration data.")
-            raise e
+            raise
+
+        data_entry = self.calibration_data
+        entry_created = False
+        for p_name in self.calibration_parameters:
+            p_val = params[p_name]
+            try:
+                data_entry = filter_by_parameter(data_entry, p_val)
+            except CalibrationEntryMissingException:
+                key = str(p_val).lower()
+                data_entry[key] = {}
+                data_entry = data_entry[key]
+                entry_created = True
+
+        if entry_created and allowable_calibration_interpolation:
+            data_entry.update(lookup_data)
 
         # Update last calibration datetime
         self.last_calibration_datetime = calibration_datetime_str

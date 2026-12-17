@@ -358,7 +358,14 @@ class YFactorCalibration(Action):
         if np.isfinite(gain) and np.isfinite(noise_figure):
             # Update sensor calibration with results
             self.sensor.sensor_calibration.update(
-                sigan_params, utils.get_datetime_str_now(), gain, noise_figure, temp_c
+                sigan_params,
+                utils.get_datetime_str_now(),
+                gain,
+                noise_figure,
+                temp_c,
+                self.sensor.capabilities.get(
+                    "allowable_calibration_interpolation", False
+                ),
             )
         else:
             # At least one of {noise figure, gain} is NaN or infinite. This triggers

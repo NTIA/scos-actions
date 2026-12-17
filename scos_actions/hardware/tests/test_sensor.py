@@ -1,4 +1,5 @@
 import datetime
+from unittest.mock import Mock
 
 import pytest
 from its_preselector.controlbyweb_web_relay import ControlByWebWebRelay
@@ -83,6 +84,36 @@ def test_set_get_sensor_calibration(mock_sensor):
 
 def test_set_get_differential_calibration(mock_sensor):
     assert mock_sensor.differential_calibration is None
+
+
+@pytest.mark.parametrize(
+    ("capability_value", "expected_interpolation"),
+    [(True, True), (False, False), (None, False)],
+)
+def test_recompute_calibration_data_uses_capability(
+    mock_sensor, capability_value, expected_interpolation
+):
+    params = {"sample_rate": 10e6, "frequency": 1e9, "gain": 40}
+    sensor_cal = Mock()
+    differential_cal = Mock()
+    sensor_cal.get_calibration_dict.return_value = {}
+    differential_cal.get_calibration_dict.return_value = {}
+    mock_sensor.sensor_calibration = sensor_cal
+    mock_sensor.differential_calibration = differential_cal
+
+    capabilities = {"sensor": {}}
+    if capability_value is not None:
+        capabilities["allowable_calibration_interpolation"] = capability_value
+    mock_sensor.capabilities = capabilities
+
+    mock_sensor.recompute_calibration_data(params)
+
+    sensor_cal.get_calibration_dict.assert_called_once_with(
+        params, expected_interpolation
+    )
+    differential_cal.get_calibration_dict.assert_called_once_with(
+        params, expected_interpolation
+    )
 
 
 def test_has_configurable_preselector_in_capabilities(mock_sensor):
